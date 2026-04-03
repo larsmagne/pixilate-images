@@ -12,6 +12,8 @@ for i in `seq 3 1607`; do
 	mv $o $(printf "output_frame_%05d.png" $out)
 	out=$(($out + 1))
     done
+    # Overwrite the overlapping images.
+    out=$(($out - 1))
     rm -r out
 done
 
