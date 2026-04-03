@@ -1,53 +1,54 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-input="$1"
-output="$2"
+in="${1:-input.png}"
+out="${2:-output.png}"
 
-if [ "$output" = "" ]; then
-    echo "Usage: $0 input output"
-    exit
-fi
-
-tiny=40
+max=200
 cell=12
 border=1
-size=$((tiny*cell))
 
-drawcmd=$(
-  magick "$input" \
-    -colorspace gray \
-    -threshold 3% \
-    -type bilevel \
-    -resize ${tiny}x${tiny}\! \
-    txt:- |
-  awk -v cell="$cell" -v border="$border" '
-    BEGIN {
-      print "fill white"
-      print "stroke none"
-    }
-    /^[0-9]+,[0-9]+:/ {
-      coords = $1
-      hex = toupper($3)
+tmp=$(mktemp --suffix=.png)
+draw=$(mktemp --suffix=.mvg)
 
-      sub(/:$/, "", coords)
-      split(coords, p, ",")
-      x = p[1]
-      y = p[2]
+trap 'rm -f "$tmp" "$draw"' EXIT
 
-      fill = (hex == "#000000") ? "black" : "white"
+magick "$in" \
+  -colorspace gray \
+  -threshold 1% \
+  -sample "${max}x${max}" \
+  "$tmp"
 
-      # black outer square = border
-      printf "fill black\n"
-      printf "rectangle %d,%d %d,%d\n",
-             x*cell, y*cell, x*cell+cell-1, y*cell+cell-1
+read w h < <(magick identify -format "%w %h" "$tmp")
+W=$((w * cell))
+H=$((h * cell))
 
-      # inner square = actual pixel
-      printf "fill %s\n", fill
-      printf "rectangle %d,%d %d,%d\n",
-             x*cell+border, y*cell+border,
-             x*cell+cell-border-1, y*cell+cell-border-1
-    }
-  '
-)
+magick "$tmp" txt:- | awk -v cell="$cell" -v border="$border" '
+  /^[[:space:]]*[0-9]+,[0-9]+:/ {
+    line = $0
+    sub(/^[[:space:]]*/, "", line)
 
-magick -size ${size}x${size} xc:white -draw "$drawcmd" $output
+    split(line, a, /[[:space:]]+/)
+    coords = a[1]
+    hex    = toupper(a[3])
+
+    sub(/:$/, "", coords)
+    split(coords, p, ",")
+    x = p[1]
+    y = p[2]
+
+    fill = (hex == "#000000") ? "black" : "white"
+
+    printf "fill black\n"
+    printf "rectangle %d,%d %d,%d\n",
+           x*cell, y*cell, x*cell+cell-1, y*cell+cell-1
+
+    printf "fill %s\n", fill
+    printf "rectangle %d,%d %d,%d\n",
+           x*cell+border, y*cell+border,
+           x*cell+cell-border-1, y*cell+cell-border-1
+  }
+' > "$draw"
+
+magick -size "${W}x${H}" xc:white -draw @"$draw" \
+  -crop 763x1356+1200+0 +repage \
+  "$out"
